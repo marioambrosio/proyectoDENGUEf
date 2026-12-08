@@ -1,0 +1,14 @@
+{
+  "name": "radar-dengue-aws-lambda",
+  "version": "1.0.0",
+  "description": "Radar del Dengue - backend AWS Lambda (migrado desde Azure Functions)",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "mssql": "^11.0.0",
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.0.0",
+    "@aws-sdk/client-dynamodb": "^3.0.0"
+  },
+  "scripts": {
+    "test": "node ../../func-radar/test/prueba.js && node ../../func-radar/test/prueba_estacion.js"
+  }
+}

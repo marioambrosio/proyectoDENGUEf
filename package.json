@@ -1,0 +1,17 @@
+{
+  "name": "radar-dengue-vercel",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Radar del Dengue - tablero y Serverless Functions para Vercel",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "mssql": "^11.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node func-radar/test/prueba.js && node func-radar/test/prueba_estacion.js"
+  }
+}

@@ -1,0 +1,20 @@
+# Dependencias y builds
+node_modules/
+.aws-sam/
+.vercel/
+
+# Secretos y configuracion local
+.env
+.env.*
+local.settings.json
+esp/envio_radar/secrets.h
+
+# Binarios de prueba locales
+esp/test_host/*.exe
+esp/test_host/sim_host
+esp/test_host/sas_host
+
+# Sistema y logs
+.DS_Store
+Thumbs.db
+*.log

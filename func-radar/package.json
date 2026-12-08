@@ -1,0 +1,16 @@
+{
+  "name": "func-radar",
+  "version": "2.0.0",
+  "main": "src/functions/*.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node test/prueba.js && node test/prueba_estacion.js"
+  },
+  "dependencies": {
+    "@azure/functions": "^4.0.0",
+    "@azure/web-pubsub": "^1.1.0",
+    "mssql": "^11.0.0"
+  }
+}

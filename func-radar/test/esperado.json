@@ -1,0 +1,58 @@
+[
+ {
+  "departamento": "Beni",
+  "semana_origen": "2025-12-28",
+  "semana_objetivo": "2026-01-25",
+  "casos_esperados_4s": 225.91,
+  "nivel_pronosticado": "bajo",
+  "prob_brote": 0.103
+ },
+ {
+  "departamento": "Chuquisaca",
+  "semana_origen": "2025-12-28",
+  "semana_objetivo": "2026-01-25",
+  "casos_esperados_4s": 72.09,
+  "nivel_pronosticado": "bajo",
+  "prob_brote": 0.156
+ },
+ {
+  "departamento": "Cochabamba",
+  "semana_origen": "2025-12-28",
+  "semana_objetivo": "2026-01-25",
+  "casos_esperados_4s": 168.301,
+  "nivel_pronosticado": "bajo",
+  "prob_brote": 0.077
+ },
+ {
+  "departamento": "La Paz",
+  "semana_origen": "2025-12-28",
+  "semana_objetivo": "2026-01-25",
+  "casos_esperados_4s": 508.56,
+  "nivel_pronosticado": "alto",
+  "prob_brote": 0.935
+ },
+ {
+  "departamento": "Pando",
+  "semana_origen": "2025-12-28",
+  "semana_objetivo": "2026-01-25",
+  "casos_esperados_4s": 42.033,
+  "nivel_pronosticado": "bajo",
+  "prob_brote": 0.022
+ },
+ {
+  "departamento": "Santa Cruz",
+  "semana_origen": "2025-12-28",
+  "semana_objetivo": "2026-01-25",
+  "casos_esperados_4s": 569.264,
+  "nivel_pronosticado": "bajo",
+  "prob_brote": 0.0
+ },
+ {
+  "departamento": "Tarija",
+  "semana_origen": "2025-12-28",
+  "semana_objetivo": "2026-01-25",
+  "casos_esperados_4s": 62.491,
+  "nivel_pronosticado": "bajo",
+  "prob_brote": 0.003
+ }
+]

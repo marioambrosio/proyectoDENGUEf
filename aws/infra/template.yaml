@@ -1,0 +1,245 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Radar del Dengue - infraestructura AWS
+
+# ─── Parametros ────────────────────────────────────────────────────────
+Parameters:
+  SqlServer:
+    Type: String
+    Description: Endpoint de RDS SQL Server (radar.xxxx.us-east-1.rds.amazonaws.com)
+  SqlDatabase:
+    Type: String
+    Default: radar_dengue
+  SqlUser:
+    Type: String
+  SqlPassword:
+    Type: String
+    NoEcho: true
+  SimularRed:
+    Type: String
+    Default: "1"
+    AllowedValues: ["0","1"]
+  VpcSubnetIds:
+    Type: CommaDelimitedList
+    Description: Subnets de la VPC donde esta la RDS (p. ej. subnet-aaa,subnet-bbb)
+  VpcSecurityGroupIds:
+    Type: CommaDelimitedList
+    Description: Security groups que permiten salida a RDS (puerto 1433)
+
+# ─── Variables comunes ──────────────────────────────────────────────────
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 30
+    MemorySize: 256
+    VpcConfig:
+      SubnetIds: !Ref VpcSubnetIds
+      SecurityGroupIds: !Ref VpcSecurityGroupIds
+    Environment:
+      Variables:
+        SQL_SERVER:   !Ref SqlServer
+        SQL_DATABASE: !Ref SqlDatabase
+        SQL_USER:     !Ref SqlUser
+        SQL_PASSWORD: !Ref SqlPassword
+        SIMULAR_RED:  !Ref SimularRed
+        APIGW_WS_ENDPOINT: !Sub "https://${RadarWsApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+        APIGW_WS_TABLE:    !Ref WsConnectionsTable
+
+# ─── Recursos ───────────────────────────────────────────────────────────
+Resources:
+
+  # 1) DynamoDB: tabla de conexiones WebSocket activas
+  WsConnectionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: radar-ws-connections
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: connectionId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: connectionId, KeyType: HASH }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  # 2) API Gateway WebSocket (tiempo real para el tablero)
+  RadarWsApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: radar-dengue-ws
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: "$request.body.action"
+
+  WsConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RadarWsApi
+      RouteKey: $connect
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${WsConnectIntegration}"
+
+  WsDisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RadarWsApi
+      RouteKey: $disconnect
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${WsDisconnectIntegration}"
+
+  WsConnectIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref RadarWsApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WsConnectFunction.Arn}/invocations"
+
+  WsDisconnectIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref RadarWsApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WsDisconnectFunction.Arn}/invocations"
+
+  WsStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref RadarWsApi
+      StageName: prod
+      AutoDeploy: true
+
+  # 3) Lambda WebSocket connect/disconnect
+  WsConnectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: radar-ws-connect
+      InlineCode: |
+        const { DynamoDBClient, PutItemCommand } = require('@aws-sdk/client-dynamodb');
+        const dynamo = new DynamoDBClient({});
+        exports.handler = async (event) => {
+          const cid = event.requestContext.connectionId;
+          const ttl = Math.floor(Date.now()/1000) + 7200;
+          await dynamo.send(new PutItemCommand({ TableName: process.env.TABLE, Item: { connectionId:{S:cid}, ttl:{N:String(ttl)} } }));
+          return { statusCode: 200 };
+        };
+      Handler: index.handler
+      Environment:
+        Variables:
+          TABLE: !Ref WsConnectionsTable
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref WsConnectionsTable }
+
+  WsDisconnectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: radar-ws-disconnect
+      InlineCode: |
+        const { DynamoDBClient, DeleteItemCommand } = require('@aws-sdk/client-dynamodb');
+        const dynamo = new DynamoDBClient({});
+        exports.handler = async (event) => {
+          const cid = event.requestContext.connectionId;
+          await dynamo.send(new DeleteItemCommand({ TableName: process.env.TABLE, Key: { connectionId:{S:cid} } }));
+          return { statusCode: 200 };
+        };
+      Handler: index.handler
+      Environment:
+        Variables:
+          TABLE: !Ref WsConnectionsTable
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref WsConnectionsTable }
+
+  # 4) API Gateway HTTP (rutas REST del tablero)
+  RadarHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: api
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: ["GET","POST","OPTIONS"]
+        AllowHeaders: ["Content-Type","X-Api-Key"]
+
+  # 5) Lambda API (todas las rutas GET/POST del tablero)
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: radar-api
+      CodeUri: ../lambda/
+      Handler: src/functions/api.handler
+      Timeout: 15
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RadarHttpApi
+            Path: /{proxy+}
+            Method: ANY
+      Policies:
+        - AWSLambdaVPCAccessExecutionRole
+        - Statement:
+            Effect: Allow
+            Action: execute-api:ManageConnections
+            Resource: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${RadarWsApi}/*"
+        - DynamoDBCrudPolicy: { TableName: !Ref WsConnectionsTable }
+
+  # 6) Lambda ingesta IoT (IoT Rule -> Lambda)
+  ProcesarEventosFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: radar-procesar-eventos
+      CodeUri: ../lambda/
+      Handler: src/functions/procesarEventos.handler
+      Timeout: 30
+      Policies:
+        - AWSLambdaVPCAccessExecutionRole
+        - Statement:
+            Effect: Allow
+            Action: execute-api:ManageConnections
+            Resource: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${RadarWsApi}/*"
+        - DynamoDBCrudPolicy: { TableName: !Ref WsConnectionsTable }
+
+  # 7) Lambda mantenimiento (EventBridge cada hora)
+  MantenimientoFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: radar-mantenimiento
+      CodeUri: ../lambda/
+      Handler: src/functions/mantenimiento.handler
+      Timeout: 60
+      Events:
+        HourlySchedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: "cron(5 * * * ? *)"
+            Description: Resumen horario y limpieza de lecturas crudas
+      Policies:
+        - AWSLambdaVPCAccessExecutionRole
+
+  # 8) Lambda simulador (EventBridge cada 5 min)
+  SimularRedFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: radar-simular-red
+      CodeUri: ../lambda/
+      Handler: src/functions/simularRed.handler
+      Timeout: 30
+      Events:
+        Every5Min:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: "rate(5 minutes)"
+            Description: Simulador de estaciones virtuales
+      Policies:
+        - AWSLambdaVPCAccessExecutionRole
+        - Statement:
+            Effect: Allow
+            Action: execute-api:ManageConnections
+            Resource: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${RadarWsApi}/*"
+        - DynamoDBCrudPolicy: { TableName: !Ref WsConnectionsTable }
+
+# ─── Salidas ────────────────────────────────────────────────────────────
+Outputs:
+  ApiUrl:
+    Description: URL base de la API (ponla en config.js del tablero como API_BASE)
+    Value: !Sub "https://${RadarHttpApi}.execute-api.${AWS::Region}.amazonaws.com/api"
+  WsUrl:
+    Description: URL WebSocket (ponla en APIGW_WS_URL de las Lambdas)
+    Value: !Sub "wss://${RadarWsApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
